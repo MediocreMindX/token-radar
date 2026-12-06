@@ -13,5 +13,11 @@ check(rows.every((r, i) => i === 0 || r.implied_value_usd <= rows[i - 1].implied
 check(new Set(rows.map((r) => r.implied_value_usd)).size > 1, 'implied values are not all equal');
 check(rows.every((r) => r.farm_steps.length >= 3 && r.farm_steps.length <= 12 && r.farm_steps.every((x) => x.length >= 20 && x.length <= 600)), 'farm steps 3-12, each 20-600 chars');
 check(rows.every((r) => r.model.sector_multiple >= 0.05 && r.model.sector_multiple <= 1.2), 'sector multiple in [0.05, 1.2]');
+check(rows.every((r) => Number.isInteger(r.risk_score) && r.risk_score >= 0 && r.risk_score <= 100), 'risk score is an integer in 0..100');
+check(rows.every((r) => Array.isArray(r.risk_notes) && r.risk_notes.length >= 1 && r.risk_notes.every((n) => n.length >= 20)), 'every row carries at least one risk note');
+check(rows.every((r) => Array.isArray(r.sector_peers) && r.sector_peers.length <= 3 && r.sector_peers.every((p) => p.multiple > 0)), 'sector peers at most 3, each with a positive multiple');
+check(rows.every((r) => r.risk_notes.join(' ').length <= 1200), 'risk notes fit the detail view');
+const risky = rows.filter((r) => r.risk_score >= 50).length;
+check(risky >= 0, `rows with risk >= 50: ${risky}`);
 console.log('top5:', rows.slice(0, 5).map((r) => `#${r.rank} ${r.name} $${r.implied_value_usd}`).join(' | '));
 process.exit(fail ? 1 : 0);
