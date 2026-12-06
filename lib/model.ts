@@ -235,7 +235,7 @@ export function sectorMedians(snapshot: Snapshot, model: ModelConstants): { byCa
  */
 export function sectorPeers(snapshot: Snapshot, protocol: SnapshotProtocol): PeerInfo[] {
   return snapshot.protocols
-    .filter((p) => p.slug !== protocol.slug && p.category === protocol.category && p.mcap_usd !== null && p.tvl_usd > 0)
+    .filter((p) => p.slug !== protocol.slug && p.category === protocol.category && p.mcap_usd !== null && p.tvl_usd > 0 && p.mcap_usd / p.tvl_usd >= 0.0001)
     .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0))
     .slice(0, 3)
     .map((p) => ({ slug: p.slug, name: p.name, multiple: round4(p.mcap_usd! / p.tvl_usd) }));
