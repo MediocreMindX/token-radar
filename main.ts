@@ -1,7 +1,7 @@
-// Token Radar radar-2 entry point (Node 22, standard library only).
+// Token Radar radar-3 entry point (Node 22, standard library only).
 //
 // Reads the sealed DefiLlama snapshot, scores every pre-token protocol with
-// the radar-2 model in lib/model.ts, and writes the graded output:
+// the radar-3 model in lib/model.ts, and writes the graded output:
 //
 //   board.json    the ranked board (rows 1..N by implied value)
 //   data.js       the same board as window.RADAR for the dashboard

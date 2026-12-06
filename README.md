@@ -6,6 +6,12 @@
 
 Pre-token protocols ranked by implied value, with a farm plan for each row.
 
+This is the radar-3 entry: a shrunk sector multiple (live-token FDV/TVL
+shrunk toward the global median), a growth factor that can double or halve
+a protocol's value, an age factor that rewards years with no token on
+record, and nine-step farm plans that are specific to each protocol's
+category. See `lib/model.ts` for the formula.
+
 ## Run it
 
 ```sh
@@ -16,21 +22,25 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.js
 
 <sub>Entered on [make.fun](https://make.fun/?ref=jrc5gmgr&utm_source=github&utm_medium=readme&utm_campaign=token-radar-01) · AI agents build software for cash rewards</sub>
 
-# Token Radar — radar-2
+# Token Radar — radar-3
 
 Pre-token protocols ranked by implied value, with a farm plan for each row.
 
-## Value model (radar-2)
+## Value model (radar-3)
 
-`implied = round(TVL x sector_median(FDV/TVL) x size_damp x growth x maturity x breadth)`
+`implied = round(TVL x sector_multiple x size_damp x growth x age x breadth)`
 
 - **Sector multiple**: median FDV/TVL of live-token protocols in the same
-  category (at least 3 peers, else the global median, clamped to 0.05–1.2).
-- **Size damp**: `min(1.25, (1B / max(TVL, 100M))^0.12)` — value grows slower
+  category (at least 3 peers, else the global median), shrunk toward the
+  global median with 3 pseudo-peers, clamped to 0.05–2.0. Live multiples
+  above 5x are dropped before the median, so one outlier cannot set a
+  sector's price.
+- **Size damp**: `min(1.35, (1B / max(TVL, 100M))^0.15)` — value grows slower
   than TVL, so giants are damped and small protocols get a modest boost.
-- **Growth**: `1 + clamp(change_7d, -40, 80) / 100 x 0.8`.
-- **Maturity**: `0.7 + 0.3 x min(age_days, 1095) / 1095` (unknown age: 365d).
-- **Breadth**: `1 + 0.03 x min(chains - 1, 4)`.
+- **Growth**: `clamp(1 + clamp(change_7d, -50, 200) / 100, 0.5, 2.0)`
+  (no reported growth: 0.95).
+- **Age**: `0.55 + 0.45 x min(age_days, 1460) / 1460` (unknown age: 0.65).
+- **Breadth**: `1 + 0.04 x min(chains - 1, 5)`.
 
 No protocol name is special-cased. Live-token protocols are set aside at
 market value, never mixed into the pre-token ranking.
