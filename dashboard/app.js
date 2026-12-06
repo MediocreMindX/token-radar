@@ -328,8 +328,33 @@
       el('h3', { text: 'Sector comparables (median FDV/TVL of live tokens)' }),
       el('div', { class: 'sectors' }, Object.keys(DATA.sector_medians).sort().map(function (c) {
         return el('div', { class: 'sector' }, el('span', { text: c }), el('b', { class: 'num', text: String(DATA.sector_medians[c]) }));
+      })),
+      el('h3', { text: 'Where the value sits, by category' }),
+      el('div', { class: 'sectors' }, categorySummary().map(function (c) {
+        return el('div', { class: 'sector' }, el('span', { text: c.category + ' · ' + c.rows + ' rows' }), el('b', { class: 'num', text: 'median ' + fmtUsd(c.median_implied) }));
       }))
     );
+  }
+
+  // Per-category aggregates of the board itself: row count, total TVL and
+  // the median implied value, strongest median first. Computed in the page
+  // from the same rows board.json carries, so the two can never disagree.
+  function categorySummary() {
+    var byCat = {};
+    DATA.rows.forEach(function (r) {
+      var key = r.category || 'Other';
+      if (!byCat[key]) byCat[key] = { category: key, rows: 0, tvl: 0, values: [] };
+      byCat[key].rows += 1;
+      byCat[key].tvl += r.tvl_usd;
+      byCat[key].values.push(r.implied_value_usd);
+    });
+    return Object.keys(byCat).map(function (key) {
+      var c = byCat[key];
+      var vals = c.values.slice().sort(function (a, b) { return a - b; });
+      var mid = Math.floor(vals.length / 2);
+      var median = vals.length % 2 === 1 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
+      return { category: c.category, rows: c.rows, total_tvl: c.tvl, median_implied: Math.round(median) };
+    }).sort(function (a, b) { return b.median_implied - a.median_implied; }).slice(0, 8);
   }
 
   var dialog = el('dialog', { class: 'detail', id: 'detail', 'aria-labelledby': 'detail-title' });
