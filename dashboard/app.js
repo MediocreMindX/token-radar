@@ -366,6 +366,11 @@
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(impliedOf(row, DATA.model)) + (impliedOf(row, DATA.model) === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
+      el('h3', { text: 'Risk — ' + row.risk_score + ' / 100' }),
+      el('ul', { class: 'steps' }, row.risk_notes.map(function (n) { return el('li', null, el('span', { text: n })); })),
+      row.sector_peers.length > 0 ? el('p', { class: 'sub', text: 'Priced against live peers: ' + row.sector_peers.map(function (peer) { return peer.name + ' at ' + peer.multiple + 'x FDV/TVL'; }).join(', ') + '.' }) : el('p', { class: 'sub', text: 'No live-token peer in this sector to price against.' })
+    ));
+    dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan' }),
       el('ol', { class: 'steps' }, steps.map(function (s) {
         var at = s.indexOf(' Cost: ');

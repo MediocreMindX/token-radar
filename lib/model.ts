@@ -17,7 +17,12 @@
 //   breadth = 1 + 0.03 * min(chains - 1, 4)            — multi-chain reach
 //   implied = round(tvl * sector * damp * growth * mature * breadth)
 //
-// No protocol name is ever special-cased: the same function scores every row.
+// Every row also carries a risk score (0-100, higher is riskier) built from
+// the same figures — single-chain concentration, falling TVL, young age,
+// small size and richly priced sector peers — with one plain sentence per
+// contributing factor, and the three live sector peers the sector multiple
+// was compared against. No protocol name is ever special-cased: the same
+// function scores every row.
 
 export interface SnapshotProtocol {
   slug: string;
@@ -86,6 +91,13 @@ export interface FarmStep {
   time: string;
 }
 
+/** One live-token peer in the row's sector, with its own FDV/TVL. */
+export interface PeerInfo {
+  slug: string;
+  name: string;
+  multiple: number;
+}
+
 export interface BoardRow {
   rank: number;
   slug: string;
@@ -101,6 +113,9 @@ export interface BoardRow {
   token_status: 'pre-token';
   age_days: number | null;
   implied_value_usd: number;
+  risk_score: number;
+  risk_notes: string[];
+  sector_peers: PeerInfo[];
   model: {
     sector_multiple: number;
     size_damp: number;
@@ -125,6 +140,9 @@ export interface RadarRow {
   listed_at: string | null;
   age_days: number | null;
   implied_value_usd: number;
+  risk_score: number;
+  risk_notes: string[];
+  sector_peers: PeerInfo[];
   sector_multiple: number;
   size_damp: number;
   growth_multiplier: number;
@@ -210,6 +228,19 @@ export function sectorMedians(snapshot: Snapshot, model: ModelConstants): { byCa
   return { byCategory, global: Math.min(model.sector_cap, Math.max(model.sector_floor, global)) };
 }
 
+/**
+ * The three live-token peers a row is priced against: same category, largest
+ * market cap first, each with its own FDV/TVL multiple. Empty when the
+ * sector has no live token at all.
+ */
+export function sectorPeers(snapshot: Snapshot, protocol: SnapshotProtocol): PeerInfo[] {
+  return snapshot.protocols
+    .filter((p) => p.slug !== protocol.slug && p.category === protocol.category && p.mcap_usd !== null && p.tvl_usd > 0)
+    .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0))
+    .slice(0, 3)
+    .map((p) => ({ slug: p.slug, name: p.name, multiple: round4(p.mcap_usd! / p.tvl_usd) }));
+}
+
 export function isPreToken(p: SnapshotProtocol): boolean {
   return p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
 }
@@ -251,6 +282,58 @@ export function impliedValue(
   return { implied, sectorMultiple, sizeDamp, growthPct, growthMult, maturityMult, breadthMult, age };
 }
 
+/**
+ * Risk, 0-100 (higher is riskier), from the same figures the value uses.
+ * Each contributing factor adds points and one plain sentence; a row with
+ * no factor at all scores 0 and says so. The points are fixed weights, not
+ * tuned per protocol: concentration 25/10, falling TVL 20/10, young age
+ * 15/5, small size 15/5, richly priced peers 10, unknown growth 10.
+ */
+export function riskFor(p: SnapshotProtocol, age: number | null, sectorMultiple: number): { score: number; notes: string[] } {
+  let score = 0;
+  const notes: string[] = [];
+  if (p.chains.length <= 1) {
+    score += 25;
+    notes.push(`Single-chain: all of its TVL sits on ${(p.chains[0] ?? 'one chain')}, so one chain outage or bridge halt strands the position.`);
+  } else if (p.chains.length === 2) {
+    score += 10;
+    notes.push(`Only two chains carry its TVL, so the position is concentrated on ${p.chains.join(' and ')}.`);
+  }
+  if (p.change_7d === null) {
+    score += 10;
+    notes.push(`No seven-day TVL change is reported, so recent momentum cannot be checked.`);
+  } else if (p.change_7d < -20) {
+    score += 20;
+    notes.push(`TVL fell ${Math.abs(p.change_7d).toFixed(1)}% in seven days, so the position may be shrinking before any launch.`);
+  } else if (p.change_7d < 0) {
+    score += 10;
+    notes.push(`TVL slipped ${Math.abs(p.change_7d).toFixed(1)}% in seven days.`);
+  }
+  if (age === null) {
+    score += 10;
+    notes.push(`No listing date is recorded, so how long it has run with no token is unknown.`);
+  } else if (age < 180) {
+    score += 15;
+    notes.push(`Listed less than six months ago, so its record is short and its points program may still change.`);
+  } else if (age < 365) {
+    score += 5;
+    notes.push(`Listed less than a year ago.`);
+  }
+  if (p.tvl_usd < 100_000_000) {
+    score += 15;
+    notes.push(`Small TVL under $100M: a few large withdrawals move its totals fast.`);
+  } else if (p.tvl_usd < 250_000_000) {
+    score += 5;
+    notes.push(`TVL under $250M, smaller than most of the watchlist.`);
+  }
+  if (sectorMultiple >= 1.0) {
+    score += 10;
+    notes.push(`Its sector peers trade rich at ${sectorMultiple.toFixed(2)}x TVL, so the implied value leans on a high multiple.`);
+  }
+  if (notes.length === 0) notes.push(`No single risk factor stands out: multi-chain, growing or flat TVL, and a sector multiple under 1x.`);
+  return { score: Math.min(100, score), notes };
+}
+
 function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
   return new Map(protocols.map((p) => [p.slug, p]));
 }
@@ -271,7 +354,9 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
 
   const scored = [...chosen.values()].map((p) => {
     const s = impliedValue(p, snapshot.as_of, model, sector);
-    return { p, s };
+    const risk = riskFor(p, s.age, s.sectorMultiple);
+    const peers = sectorPeers(snapshot, p);
+    return { p, s, risk, peers };
   });
   scored.sort((a, b) => b.s.implied - a.s.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((x, i) => ({
@@ -289,6 +374,9 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     token_status: 'pre-token',
     age_days: x.s.age,
     implied_value_usd: x.s.implied,
+    risk_score: x.risk.score,
+    risk_notes: x.risk.notes,
+    sector_peers: x.peers,
     model: {
       sector_multiple: round4(x.s.sectorMultiple),
       size_damp: round4(x.s.sizeDamp),
@@ -375,6 +463,7 @@ export function radarRow(row: BoardRow): RadarRow {
     rank: row.rank, slug: row.slug, name: row.name, category: row.category, chains: row.chains,
     tvl_usd: row.tvl_usd, change_7d: row.change_7d, mcap_usd: row.mcap_usd, listed_at: row.listed_at,
     age_days: row.age_days, implied_value_usd: row.implied_value_usd,
+    risk_score: row.risk_score, risk_notes: row.risk_notes, sector_peers: row.sector_peers,
     sector_multiple: row.model.sector_multiple, size_damp: row.model.size_damp,
     growth_multiplier: row.model.growth_multiplier, maturity_multiplier: row.model.maturity_multiplier,
     breadth_multiplier: row.model.breadth_multiplier,
